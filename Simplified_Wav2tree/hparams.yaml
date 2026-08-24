@@ -1,0 +1,356 @@
+#Hparams file for Wav2tree
+seed: 2345
+base_folder: Data
+__set_seed: !!python/object/apply:torch.manual_seed [!ref <seed>]
+output_folder: !ref <base_folder>/results/wav2vec2_ctc_FR_AUDIO_small/<seed>
+wer_file: !ref <output_folder>/wer.txt
+save_folder: !ref <output_folder>/save
+train_log: !ref <output_folder>/train_log.txt
+delete_prev_results: True
+start_syntax_WER: 50
+mode: 'train'
+train_data_fracn: 1.0
+debug: False
+is_training_syntax: True
+WERth_wav2vec_limitedopt: 40
+
+
+wav2vec2_hub: HuggingfaceModels/facebook_wav2vec2-xls-r-300m
+
+wav2vec2_hub_json: HuggingfaceModels/facebook_wav2vec2-xls-r-300m/config.json
+# Data files
+data_folder: csv/
+accented_letters: True
+language: naija # use 'itRun' for Italian, 'rw' for Kinyarwanda, 'en' for english
+train_csv: !ref <data_folder>/train.csv
+valid_csv: !ref <data_folder>/dev.csv
+test_csv: !ref <data_folder>/test.csv
+skip_prep: True # Skip data preparation
+
+
+
+Method_Details: 'Simplified'
+batch_id_locn: !ref <base_folder>/batchid_OOM.txt
+epoch_locn: !ref <base_folder>/epoch_OOM.txt
+all_elem_samples: 'smp.pt'
+wav2vec_layer: 24
+wav2vec_copy: True
+results: 'Results_test.csv'
+dev_result: !ref <base_folder>/Results_dev.csv
+
+Punctuation: False
+dep_label: !ref <base_folder>/dep_label
+pos_: !ref <base_folder>/pos
+reverse_dep_label: !ref <base_folder>/reverse_dep_label
+reverse_pos_: !ref <base_folder>/reverse_pos
+test_stats_file: !ref <base_folder>/test_stats_file_re.csv
+test_group_stats_file: !ref <base_folder>/test_group_stats_file_re.csv
+
+#CONLLU GOLD FILE used for evaluation
+dir_gold_conllu: conllu/
+train_gold_conllu:  !ref <dir_gold_conllu>/pcm_nsc-ud-train.conllu
+dev_gold_conllu: !ref <dir_gold_conllu>/pcm_nsc-ud-dev.conllu
+test_gold_conllu: !ref <dir_gold_conllu>/pcm_nsc-ud-test.conllu
+train_output_conllu: !ref <output_folder>/Eval-Train_AUDIO
+dev_output_conllu: !ref <output_folder>/Eval-Valid_AUDIO
+test_output_conllu: !ref <output_folder>/Eval-test_AUDIO
+
+
+train_output_all_conllu: !ref <output_folder>/Eval-Train_all_AUDIO
+transcript_file: transcript_test_AUDIO
+# We remove utterance longer than 10s in the train/dev/test sets as
+# longer sentences certainly correspond to "open microphones".
+avoid_if_longer_than: 10.0
+
+avoid_if_shorter_than: 0.3
+
+# Training parameters
+number_of_epochs: 80
+lr: 0.0003
+lr_wav2vec: 0.00005
+ctc_weight: 0.3
+sorting: ascending
+auto_mix_prec: False
+sample_rate: 16000
+ckpt_interval_minutes: 90 # save checkpoint every N min
+
+# With data_parallel batch_size is split into N jobs
+# With DDP batch_size is multiplied by N jobs
+# Must be 6 per GPU to fit 16GB of VRAM
+batch_size: 4
+test_batch_size: 4
+
+dataloader_options:
+    batch_size: !ref <batch_size>
+    num_workers: 1
+train_dataloader_options:
+    batch_size: !ref <test_batch_size>
+    num_workers: 1
+test_dataloader_options:
+    batch_size: !ref <test_batch_size>
+    num_workers: 1
+
+# BPE parameters
+token_type: char  # ["unigram", "bpe", "char"]
+character_coverage: 1.0
+
+# Model parameters
+activation: !name:torch.nn.LeakyReLU
+dnn_layers: 3
+wav2vec_hiddensize: 1024 #Will be updated
+emb_size: 128
+enc_hiddensize: 1024 #Will be updated
+freeze_wav2vec: False
+
+# Outputs
+output_neurons: 90  # BPE size, index(blank/eos/bos) = 0
+
+# Decoding parameters
+# Be sure that the bos and eos index match with the BPEs ones
+space_index: 1
+blank_index: 0
+bos_index: 1
+eos_index: 2
+min_decode_ratio: 0.0
+max_decode_ratio: 1.0
+beam_size: 80
+eos_threshold: 1.5
+using_max_attn_shift: True
+max_attn_shift: 140
+ctc_weight_decode: 0.0
+temperature: 1.50
+
+#
+# FUSION LAYER
+#
+
+
+#
+# Embedding layer (Unique purpose is to get a representation for ROOT dummy tokens.
+#
+
+embedding_root: !new:speechbrain.nnet.embedding.Embedding
+  num_embeddings: 1
+  embedding_dim: !ref <wav2vec_hiddensize>
+  consider_as_one_hot: False
+
+#
+# GRAPH Parser
+#
+number_pos: 18
+num_labels: 49
+n_neurons: 256
+
+pos_tagger: !new:speechbrain.nnet.containers.Sequential
+  input_shape: [ null, null, !ref <wav2vec_hiddensize> ]
+  linear1: !name:speechbrain.nnet.linear.Linear
+    n_neurons: !ref <n_neurons>
+    bias: True
+  bn1: !name:speechbrain.nnet.normalization.BatchNorm1d
+  activation: !new:torch.nn.LeakyReLU
+  drop: !new:torch.nn.Dropout
+    p: 0.50
+  linear_head: !name:speechbrain.nnet.linear.Linear
+    n_neurons: !ref <number_pos>
+    bias: True
+  log_softmax: !new:speechbrain.nnet.activations.Softmax
+    apply_log: True
+
+
+arc_d: !new:speechbrain.nnet.containers.Sequential
+  input_shape: [ null, null, !ref <wav2vec_hiddensize> ]
+  linear1: !name:speechbrain.nnet.linear.Linear
+    n_neurons: !ref <n_neurons>
+    bias: True
+  bn1: !name:speechbrain.nnet.normalization.BatchNorm1d
+  activation: !new:torch.nn.LeakyReLU
+  drop: !new:torch.nn.Dropout
+    p: 0.50
+  linear_head: !name:speechbrain.nnet.linear.Linear
+    n_neurons: !ref <n_neurons>
+    bias: True
+
+arc_h: !new:speechbrain.nnet.containers.Sequential
+  input_shape: [ null, null, !ref <wav2vec_hiddensize> ]
+  linear1: !name:speechbrain.nnet.linear.Linear
+    n_neurons: !ref <n_neurons>
+    bias: True
+  bn1: !name:speechbrain.nnet.normalization.BatchNorm1d
+  activation: !new:torch.nn.LeakyReLU
+  drop: !new:torch.nn.Dropout
+    p: 0.50
+  linear_head: !name:speechbrain.nnet.linear.Linear
+    n_neurons: !ref <n_neurons>
+    bias: True
+
+lab_d: !new:speechbrain.nnet.containers.Sequential
+  input_shape: [ null, null, !ref <wav2vec_hiddensize> ]
+  linear1: !name:speechbrain.nnet.linear.Linear
+    n_neurons: !ref <n_neurons>
+    bias: True
+  bn1: !name:speechbrain.nnet.normalization.BatchNorm1d
+  activation: !new:torch.nn.LeakyReLU
+  drop: !new:torch.nn.Dropout
+    p: 0.50
+  linear_head: !name:speechbrain.nnet.linear.Linear
+    n_neurons: !ref <n_neurons>
+    bias: True
+
+lab_h: !new:speechbrain.nnet.containers.Sequential
+  input_shape: [ null, null, !ref <wav2vec_hiddensize> ]
+  linear1: !name:speechbrain.nnet.linear.Linear
+    n_neurons: !ref <n_neurons>
+    bias: True
+  bn1: !name:speechbrain.nnet.normalization.BatchNorm1d
+  activation: !new:torch.nn.LeakyReLU
+  drop: !new:torch.nn.Dropout
+    p: 0.50
+  linear_head: !name:speechbrain.nnet.linear.Linear
+    n_neurons: !ref <n_neurons>
+    bias: True
+
+
+# same value than in hops
+
+
+
+graph_parser: !new:parsebrain.processing.dependency_parsing.graph_based.BiAffineParser
+  pos_tagger: !ref <pos_tagger>
+  arc_h: !ref <arc_h>
+  arc_d: !ref <arc_d>
+  lab_h: !ref <lab_h>
+  lab_d: !ref <lab_d>
+  biased_biaffine: True
+  input_size: !ref <n_neurons>
+  num_labels: !ref <num_labels>
+
+
+#
+# Functions and classes
+#
+epoch_counter: !new:speechbrain.utils.epoch_loop.EpochCounter
+    limit: !ref <number_of_epochs>
+
+
+
+
+wav2vec2: !new:speechbrain.lobes.models.huggingface_transformers.wav2vec2.Wav2Vec2
+    source: !ref <wav2vec2_hub>
+    output_norm: True
+    freeze: !ref <freeze_wav2vec>
+    save_path: !ref <save_folder>/wav2vec2_checkpoint
+    output_all_hiddens: True
+
+
+
+ctc_lin: !new:speechbrain.nnet.linear.Linear
+    input_size: !ref <wav2vec_hiddensize>
+    n_neurons: !ref <output_neurons>
+
+log_softmax: !new:speechbrain.nnet.activations.Softmax
+    apply_log: True
+
+
+# Loss functions
+
+ctc_cost: !name:speechbrain.nnet.losses.ctc_loss
+    blank_index: !ref <blank_index>
+
+depLabel_cost: !name:speechbrain.nnet.losses.nll_loss
+
+govLabel_cost: !name:speechbrain.nnet.losses.nll_loss
+
+posLabel_cost: !name:speechbrain.nnet.losses.nll_loss
+
+#Modules and training model parameter
+
+modules:
+    wav2vec2: !ref <wav2vec2>
+    ctc_lin: !ref <ctc_lin>
+    graph_parser: !ref <graph_parser>
+    embedding_root: !ref <embedding_root>
+
+
+
+model_ckpt: !new:torch.nn.ModuleList
+    - [ !ref <pos_tagger>,
+       !ref <arc_h>, !ref <arc_d>, !ref <lab_h>, !ref <lab_d>,
+       !ref <embedding_root>]
+
+model: !new:torch.nn.ModuleList
+    - [!ref <ctc_lin>, !ref <pos_tagger>,
+       !ref <arc_h>, !ref <arc_d>, !ref <lab_h>, !ref <lab_d>,
+       !ref <embedding_root>]
+
+model_opt_class: !name:torch.optim.AdamW
+    lr: !ref <lr>
+    weight_decay: 0.001
+
+
+wav2vec_opt_class: !name:torch.optim.AdamW
+    lr: !ref <lr_wav2vec>
+    weight_decay: 0.001
+
+lr_annealing_model: !new:speechbrain.nnet.schedulers.NewBobScheduler
+    initial_value: !ref <lr>
+    improvement_threshold: 0.0025
+    annealing_factor: 0.8
+    patient: 0
+
+lr_annealing_wav2vec: !new:speechbrain.nnet.schedulers.NewBobScheduler
+    initial_value: !ref <lr_wav2vec>
+    improvement_threshold: 0.0025
+    annealing_factor: 0.9
+    patient: 0
+
+checkpointer: !new:speechbrain.utils.checkpoints.Checkpointer
+    checkpoints_dir: !ref <save_folder>
+    recoverables:
+        wav2vec2: !ref <wav2vec2>
+        ctc_lin: !ref <ctc_lin>
+        model: !ref <model_ckpt>
+        scheduler_model: !ref <lr_annealing_model>
+        scheduler_wav2vec: !ref <lr_annealing_wav2vec>
+        counter: !ref <epoch_counter>
+
+train_logger: !new:speechbrain.utils.train_logger.FileTrainLogger
+    save_file: !ref <train_log>
+
+
+
+#
+# METRICS
+#
+error_rate_computer: !name:speechbrain.utils.metric_stats.ErrorRateStats
+
+cer_computer: !name:speechbrain.utils.metric_stats.ErrorRateStats
+    split_tokens: True
+
+dep2Label_computer: !name:speechbrain.utils.metric_stats.BinaryMetricStats
+
+gov2Label_computer: !name:speechbrain.utils.metric_stats.BinaryMetricStats
+
+#
+# PARSING ARCHI
+#
+
+LABEL_PADDING: -100
+
+reader_alig:  !new:parsebrain.processing.dependency_parsing.sequence_labeling.alignment_oracle.reader.ReaderSpeechbrain
+
+oracle: !new:parsebrain.processing.dependency_parsing.graph_based.alignment_oracle.AlignmentOracle
+    reader_alig: !ref <reader_alig>
+
+evaluator : !new:parsebrain.processing.dependency_parsing.eval.speech_conll18_ud_eval.SpeechEval
+
+encoding: !new:parsebrain.processing.dependency_parsing.sequence_labeling.encoding.RelPosEncoding
+
+#
+## File path
+#
+alig_path: !ref <output_folder>/alignment_file
+
+# FOr debugging purpose (error with pytorch not understandable while on GPU)
+device: cpu
+
+
